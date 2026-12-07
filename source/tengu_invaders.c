@@ -28,10 +28,10 @@ enum { MAX_SHOTS=3, SHOT_W=2, SHOT_H=8, FIRE_GAP_MS=100, FIRE_REPEAT_MS=170, MAX
 enum { HEAT_MAX=6000, COOLDOWN_MS=10000 };
 enum { BAR_X=180, BAR_Y=225, BAR_W=120, BAR_H=8 };
 enum { P_CLASSIC=0, P_SHEAR=1, P_SNAKE=2, P_BOB=3 };
-/* UP raises an energy barrier over the ship: it stops enemy shots, and every
+/* B (held) raises an energy shield over the ship: it stops enemy shots, and every
  * shot it stops adds a third of the heat bar. Full heat drops it (overheat). */
 enum { BAR_STOP_HEAT=2000 };
-/* The bomb (B): one more every second wave, three at most. It bursts on the
+/* The bomb (UP): one more every second wave, three at most. It bursts on the
  * first thing it touches, or at the top: two hits on everything whose centre
  * is within BOMB_R, about five invaders. */
 enum { BOMB_R=30, BOMB_MAX=3, BOMB_SPEED=7, BLAST_MS=320 };
@@ -46,11 +46,11 @@ enum { UFO_W=16, UFO_H=10, UFO_Y=38, MS_W=220, MS_TOP=38, MS_H=66, MASK_W=72, GR
 /* The playfield in cells: y 36 to 213. */
 enum { PF_Y=36, CW=160, CH=89 };
 
-enum { K_UP=0, K_DOWN, K_LEFT, K_RIGHT, K_FIRE, K_BOMB, K_MENU, NKEYS };
+enum { K_UP=0, K_DOWN, K_LEFT, K_RIGHT, K_FIRE, K_SHIELD, K_MENU, NKEYS };   /* UP drops a bomb; SHIELD is B */
 enum { NSCORES=5, NAME_LEN=8 };
 static int32_t keys[NKEYS] = {-1,-1,-1,-1,-1,-1,-1};
 static const char * const key_names[NKEYS] = {
-    "UP (BARRIER)", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "BOMB (B)", "MENU (ESC OR ANY KEY)"
+    "UP (BOMB)", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "SHIELD (B)", "MENU (ESC OR ANY KEY)"
 };
 static char hs_name[NSCORES][NAME_LEN+1];
 static uint32_t hs_score[NSCORES];
@@ -109,7 +109,7 @@ static int32_t heat, overheat_left;
  * with that build. On any other firmware the check fails and nothing is
  * saved. Nothing here writes to flash.
  * A save from before the bomb has six buttons; its scores and first five
- * buttons are kept, and the game asks once for BOMB and MENU. */
+ * buttons are kept, and the game asks once for SHIELD and MENU. */
 enum { OLD_KEYS=6, REC_OLD = 1 + OLD_KEYS + NSCORES*3, REC_WORDS = 1 + NKEYS + NSCORES*3 };
 #define SAVE_MAGIC_OLD 0x31535049u         /* "IPS1": six buttons */
 #define SAVE_MAGIC     0x32535049u         /* "IPS2": seven buttons */
@@ -140,7 +140,7 @@ static void rec_unpack(const uint32_t *rec, int32_t words) {
         if(keys_ok(rec+1,NKEYS)){ for(int i=0;i<NKEYS;i++) keys[i]=(int32_t)rec[1+i]; keys_loaded=1; keys_from=NKEYS; }
         scores_unpack(rec+1+NKEYS);
     } else if(words==REC_OLD && rec[0]==SAVE_MAGIC_OLD){
-        if(keys_ok(rec+1,K_BOMB)){ for(int i=0;i<K_BOMB;i++) keys[i]=(int32_t)rec[1+i]; keys_from=K_BOMB; }
+        if(keys_ok(rec+1,K_SHIELD)){ for(int i=0;i<K_SHIELD;i++) keys[i]=(int32_t)rec[1+i]; keys_from=K_SHIELD; }
         scores_unpack(rec+1+OLD_KEYS);
     }
 }
@@ -708,7 +708,7 @@ static int bomb_touches(int32_t x,int32_t y,int32_t w,int32_t h) {
 static void game_step(void) {
     int left=badge_key_held(keys[K_LEFT])!=0;
     int right=badge_key_held(keys[K_RIGHT])!=0;
-    barrier_on = badge_key_held(keys[K_UP])!=0 && overheat_left==0;   /* UP: the barrier */
+    barrier_on = badge_key_held(keys[K_SHIELD])!=0 && overheat_left==0;   /* B held: the shield */
     if(barrier_flash>0) barrier_flash-=FRAME_MS;
     int fire_held=badge_key_held(keys[K_FIRE])!=0;
     int press=fire_event || (fire_held && !fire_was_held);
@@ -898,6 +898,9 @@ static void compose(void) {
 static void draw_bomb_icon(int32_t x,int32_t y,uint16_t c) {
     rect(x+2,y,4,2,c); rect(x,y+2,8,6,c); rect(x+2,y+8,4,2,c); rect(x+4,y-2,2,2,YELLOW);
 }
+static void draw_up_arrow(int32_t x,int32_t y,uint16_t c) {   /* 7x10: the UP button */
+    rect(x+3,y,1,1,c); rect(x+2,y+1,3,1,c); rect(x+1,y+2,5,1,c); rect(x,y+3,7,1,c); rect(x+2,y+4,3,6,c);
+}
 static void draw_hud(void) {
     /* Text y is the TOP of the letters on this badge (about 7x13 px each). */
     badge_draw_text(6,2,"TENGU INVADERS",GREEN,0);
@@ -907,7 +910,7 @@ static void draw_hud(void) {
     badge_draw_text(215,18,"HI",WHITE,0);
     rect(4,34,W-8,1,DARK);
     rect(6,GROUND_Y,W-12,2,GREEN);
-    badge_draw_text(7,222,"B: BOMB",WHITE,0);
+    draw_up_arrow(7,222,WHITE);                    /* UP: bomb (the icons follow it) */
 }
 static void draw_changed_hud(int full) {
     if(full || painted_score != score){
@@ -927,8 +930,8 @@ static void draw_changed_hud(int full) {
         print_num(236,18,high_score,YELLOW);
     }
     if(full || painted_bombs != bombs){
-        rect(60,220,52,14,BLACK);
-        for(int32_t i=0;i<bombs;i++) draw_bomb_icon(62+i*14,223,ORANGE);
+        rect(16,220,42,14,BLACK);
+        for(int32_t i=0;i<bombs;i++) draw_bomb_icon(18+i*14,223,ORANGE);
     }
     {
         int32_t hot = overheat_left>0;
@@ -936,9 +939,9 @@ static void draw_changed_hud(int full) {
         int32_t col = pal[hot ? C_RED : heat_col()];
         if(w>BAR_W)w=BAR_W;
         if(full || hot!=painted_hot){
-            rect(116,222,62,15,BLACK);
+            rect(60,222,118,15,BLACK);                 /* overheated: no shield, so its prompt goes */
             if(hot) badge_draw_text(118,222,"OVERHEAT",RED,0);
-            else    badge_draw_text(146,222,"HEAT",WHITE,0);
+            else { badge_draw_text(64,222,"B: SHIELD",WHITE,0); badge_draw_text(146,222,"HEAT",WHITE,0); }
         }
         if(full || w!=painted_bar_w || col!=painted_bar_col){
             rect(BAR_X,BAR_Y,w,BAR_H,(uint16_t)col);
@@ -1009,7 +1012,7 @@ static void setup_buttons_from(int32_t first) {
         int32_t key=-1;
         badge_clear(BLACK);
         text(20,20,"BUTTON SETUP",CYAN);
-        if(first>0) text(20,40,"NEW: THE BOMB NEEDS A BUTTON",YELLOW);
+        if(first>0) text(20,40,"NEW: THE SHIELD NEEDS A BUTTON",YELLOW);
         text(20,60,"PRESS THE BUTTON FOR:",WHITE);
         text(20,82,key_names[stage],YELLOW);
         text(20,120,"ONE PRESS PER STEP",WHITE);
@@ -1059,7 +1062,7 @@ static int32_t main_menu(void) {
         if(k==keys[K_UP] || k==keys[K_LEFT]){ sel=(sel+3)%4; stray=0; }
         else if(k==keys[K_DOWN] || k==keys[K_RIGHT]){ sel=(sel+1)%4; stray=0; }
         else if(k==keys[K_FIRE]){ wait_release(k); return sel; }
-        else if(k==keys[K_MENU] || k==keys[K_BOMB]) stray=0;
+        else if(k==keys[K_MENU] || k==keys[K_SHIELD]) stray=0;
         else if(++stray>=3) return 2;   /* way out if the saved buttons are wrong */
         draw_menu_cursor(sel);
     }
@@ -1169,7 +1172,7 @@ static int32_t run_pause(void) {                  /* 0 resume, 1 end the game */
         k=wait_key();
         if(k==keys[K_UP] || k==keys[K_DOWN] || k==keys[K_LEFT] || k==keys[K_RIGHT]) sel=!sel;
         else if(k==keys[K_FIRE]){ wait_release(k); flush_keys(); return sel; }
-        else if(k==keys[K_MENU] || k==keys[K_BOMB]){ wait_release(k); flush_keys(); return 0; }
+        else if(k==keys[K_MENU] || k==keys[K_SHIELD]){ wait_release(k); flush_keys(); return 0; }
     }
 }
 /* One sitting of the game. Returns when the player goes back to the menu. */
@@ -1187,7 +1190,7 @@ static void play(void) {
             if(k<0)break;
             if(k==keys[K_MENU])quit=1;
             if(k==keys[K_FIRE]){fire_event=1;restart_event=1;}
-            if(k==keys[K_BOMB]) bomb_event=1;
+            if(k==keys[K_UP]) bomb_event=1;
         }
         if(badge_key_held(keys[K_MENU])){ if(++back_polls>=3)quit=1; }
         else back_polls=0;

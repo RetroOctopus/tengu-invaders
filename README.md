@@ -8,13 +8,15 @@ into the Tengu Badge Games firmware, under Games:
 https://github.com/RetroOctopus/tengu-badge-games
 
 No badge? Play it in your browser: https://invaders.retrooctopus.com/
-(arrows move, Z or Space fires, X bombs, hold Up for the barrier, Esc pauses;
+(arrows move, Z or Space fires, Up bombs, hold X for the shield, Esc pauses;
 buttons and scores are kept in that browser).
 
-First launch: BUTTON SETUP asks once for Up (barrier), Down, Left, Right, Fire/Select,
-Bomb (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
-card. Coming from an older version, it asks only for Bomb and Menu; your
-scores and other buttons are kept.
+First launch: BUTTON SETUP asks once for Up (bomb), Down, Left, Right, Fire/Select,
+Shield (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
+card. Coming from the first version, it asks only for Shield and Menu; your
+scores and other buttons are kept. Coming from the version where Up was the
+barrier and B the bomb, your buttons are kept and simply swap jobs: Up now
+bombs and B holds the shield.
 
 Main menu (Up/Down to move, Fire to choose)
   PLAY         the game; Menu pauses it
@@ -37,15 +39,16 @@ then red). About 6 seconds of holding overheats the ship: for 10 seconds
 it fires one shot per press with only one shot on screen. Releasing FIRE
 cools the ship twice as fast as it heats.
 
-Bomb (B): you start with one and get another at the start of every second
-wave (three at most; the orange icons at the bottom left). It flies up and
+Bomb (Up): you start with one and get another at the start of every second
+wave (three at most; the orange icons next to the arrow at the bottom left). It flies up and
 bursts on the first thing it touches, or at the top: two hits on everything
 within its blast, about five invaders.
 
-Barrier (Up): hold Up to raise an energy barrier over your ship. It stops
+Shield (B): hold B to raise an energy shield over your ship. It stops
 enemy shots (yours go through), but every shot it stops adds a third of the
-heat bar: three with no cooling in between and you overheat, the barrier
-drops, and you're on single shots until the ship cools.
+heat bar: three with no cooling in between and you overheat, the shield
+drops, and you're on single shots until the ship cools. The bottom bar shows
+"B: SHIELD" while it's available and OVERHEAT while it isn't.
 
 You lose when an invader touches your ship, when the invaders get down to the
 line through the middle of your ship, or when your lives run out.
@@ -107,5 +110,5 @@ loader 1.3.3 can crash with LoadStoreError if .text is not a multiple of
 4 bytes, and the scripts refuse to output such a file.
 
 Status: the first version was confirmed on badge hardware by the owner, including
-saving across restarts. This version (bomb, barrier, mothership, 60 waves) is
+saving across restarts. This version (bomb, shield, mothership, 60 waves) is
 tested on the host only so far.
