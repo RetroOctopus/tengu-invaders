@@ -35,8 +35,13 @@ enum { NSH=4, SH_W=12, SH_H=8, SH_Y=170 };
  * is within BOMB_R, about five invaders. */
 enum { BOMB_R=30, BOMB_MAX=3, BOMB_SPEED=7, BLAST_MS=320 };
 /* The little tengu mask that flies across the top for bonus points, and the
- * mothership, a saucer with a giant tengu mask, every tenth wave. */
-enum { UFO_W=16, UFO_H=10, UFO_Y=38, MS_W=80, MS_H=34, MS_Y=50, MS_TOP=MS_Y-10 };
+ * mothership: a saucer with a giant tengu mask filling the top third of the
+ * screen every tenth wave. It sends its invaders down a group at a time
+ * (single, double, triple rows, a full block), shielded until the last group
+ * falls; then the mask is open to your shots. Waves 31-60 replay 1-30 with
+ * shots 25% faster and the march 10% faster; clearing wave 60 wins. */
+enum { UFO_W=16, UFO_H=10, UFO_Y=38, MS_W=220, MS_TOP=38, MS_H=66, MASK_W=72, GROUP_Y=110,
+       LOOP=30, LAST_WAVE=60 };
 /* The playfield in cells: y 36 to 213. */
 enum { PF_Y=36, CW=160, CH=89 };
 
@@ -85,8 +90,10 @@ static int32_t dv_on, dv_r, dv_c, dv_x, dv_y;
 static int32_t bombs, bm_on, bm_x, bm_y, blast_on, blast_x, blast_y, blast_t, bomb_event;
 static int32_t ufo_on, ufo_x, ufo_dir, ufo_pts;
 static uint32_t ufo_next;
-static int32_t ms_on, ms_x, ms_dir, ms_hp, ms_max, ms_flash;
-static uint32_t ms_fire;
+static int32_t ms_on, ms_x, ms_dir, ms_hp, ms_max, ms_flash, ms_spark;
+static int32_t ms_group, ms_ngroups, ms_exposed, group_live, won;
+static const uint8_t *ms_sched;
+static uint32_t ms_fire, ms_spawn_at;
 static uint32_t score, lives, level, last_fire, last_frame;
 static uint32_t last_efire, last_dive, seed;
 static uint32_t start_high;
@@ -326,6 +333,19 @@ static void cspr(const Spr *sp,int32_t x,int32_t y,uint8_t s,uint8_t m) {
         }
     }
 }
+static void cspr2(const Spr *sp,int32_t x,int32_t y,uint8_t s,uint8_t m) {   /* at double size */
+    int32_t cx=cdiv(x), cy=cdiv(y-PF_Y);
+    for(int32_t j=0;j<sp->h*2;j++){
+        int32_t yy=cy+j;
+        if(yy<0 || yy>=CH) continue;
+        for(int32_t i=0;i<sp->w*2;i++){
+            int32_t xx=cx+i;
+            char ch=sp->rows[j/2][i/2];
+            if(ch=='.' || xx<0 || xx>=CW) continue;
+            cur[yy][xx]=spr_col(ch,s,m);
+        }
+    }
+}
 /* Does a pixel rectangle touch any solid cell of a sprite drawn at (x,y)? The
  * same cells the screen shows, so a hit is a hit you can see. */
 static int spr_hit(const Spr *sp,int32_t x,int32_t y,int32_t bx,int32_t by,int32_t bw,int32_t bh) {
@@ -365,6 +385,8 @@ static int32_t count_formation(void) {
     return n;
 }
 static int boss_wave(void){ return level%10u==0u; }
+static uint32_t lv(void){ return (level-1u)%LOOP + 1u; }       /* waves 31-60 replay 1-30 */
+static int loop2(void){ return level>LOOP; }
 static int32_t shield_x(int32_t i){ return 28 + i*80; }
 static void reset_shields(void) {
     for(int s=0;s<NSH;s++) for(int r=0;r<SH_H;r++) for(int c=0;c<SH_W;c++)
@@ -401,15 +423,15 @@ static void shield_scrape(int32_t bx,int32_t by,int32_t bw,int32_t bh) {   /* in
     }
 }
 static void reset_wave(void) {
-    uint32_t lay = ((level-1u) + (level-1u)/4u) & 3u;
-    pattern = (int32_t)((level-1u) & 3u);
+    uint32_t L=lv(), lay = ((L-1u) + (L-1u)/4u) & 3u;
+    pattern = (int32_t)((L-1u) & 3u);
     wave_total = 0;
     for(int r=0;r<ROWS;r++)for(int c=0;c<COLS;c++){
         uint8_t k = K_GRUNT;
-        if(r==0 && level>=2u) k = K_SNIPER;
-        if(r==1 && level>=6u && ((c+(int)level)&1)) k = K_TANK;
-        if(r==2 && level>=3u) k = K_TANK;
-        if(r==3 && level>=4u) k = K_DIVER;
+        if(r==0 && L>=2u) k = K_SNIPER;
+        if(r==1 && L>=6u && ((c+(int)L)&1)) k = K_TANK;
+        if(r==2 && L>=3u) k = K_TANK;
+        if(r==3 && L>=4u) k = K_DIVER;
         kind[r][c] = k;
         if(!boss_wave() && (layouts[lay][r] & (1u<<c))){
             hp[r][c] = (uint8_t)(k==K_TANK ? 2 : 1);
@@ -422,17 +444,24 @@ static void reset_wave(void) {
     dv_on=0; bm_on=0; blast_on=0; ufo_on=0;
     ms_on=0;
     if(boss_wave()){
-        ms_on=1; ms_x=(W-MS_W)/2; ms_dir=1;
-        ms_max = 30 + 10*(int32_t)(level/10u-1u);
-        ms_hp=ms_max; ms_flash=0;
-        ms_fire = badge_millis() + 1500u;
+        static const uint8_t sched1[] = {1,1,1,1,1,2,2,2,2,2};             /* wave 10 */
+        static const uint8_t sched2[] = {1,1,1,1,2,2,2,2,2,3,3,3};         /* wave 20 */
+        static const uint8_t sched3[] = {2,2,2,2,2,3,3,3,3,3,4};           /* wave 30: a full block last */
+        int32_t tier=(int32_t)(L/10u);
+        ms_on=1; ms_x=(W-MS_W)/2; ms_dir=1; ms_flash=0; ms_spark=0;
+        ms_sched = tier==1 ? sched1 : tier==2 ? sched2 : sched3;
+        ms_ngroups = tier==1 ? (int32_t)sizeof sched1 : tier==2 ? (int32_t)sizeof sched2 : (int32_t)sizeof sched3;
+        ms_group=0; group_live=0; ms_exposed=0;
+        ms_max = 40 + 20*(tier-1) + (loop2() ? 20 : 0);
+        ms_hp=ms_max;
+        ms_spawn_at = badge_millis() + 1800u;
     }
     reset_shields();
     last_efire = last_dive = badge_millis();
     ufo_next = badge_millis() + 12000u + rnd()%8000u;
 }
 static void reset_game(void) {
-    score=0; lives=3; level=1; ship_x=152; game_over=0;
+    score=0; lives=3; level=1; ship_x=152; game_over=0; won=0;
     high_score=hs_score[0]; start_high=high_score;
     last_fire=0; fire_event=0; fire_was_held=1; bomb_event=0;
     heat=0; overheat_left=0; bombs=1;
@@ -456,6 +485,7 @@ static void kill_score(int32_t k, int32_t diving) {
     add_score(pts);
 }
 static void next_wave(void) {
+    if(level>=LAST_WAVE){ won=1; game_over=1; return; }   /* every last one of them */
     level++;
     if(level%3u==0u && lives<5u) lives++;   /* bonus life every 3 waves */
     if(level%2u==1u && bombs<BOMB_MAX) bombs++;   /* a bomb every second wave */
@@ -463,9 +493,13 @@ static void next_wave(void) {
 }
 /* The difficulty curve: firing speeds up and more shots fly as the waves go,
  * levelling off from wave 9 instead of jumping at wave 8. */
-static uint32_t efire_cd(void){ int32_t c=900-50*(int32_t)level; return (uint32_t)(c<450 ? 450 : c); }
-static int32_t max_eb(void){ int32_t m=1+(int32_t)level/3; return m>3 ? 3 : m; }
-static int32_t eb_speed(void){ int32_t s=5+(int32_t)level/4; return s>7 ? 7 : s; }
+static uint32_t efire_cd(void){
+    int32_t c=900-50*(int32_t)lv();
+    if(c<450) c=450;
+    return (uint32_t)(loop2() ? c*4/5 : c);                     /* the second loop: 25% faster */
+}
+static int32_t max_eb(void){ int32_t m=1+(int32_t)lv()/3; return m>3 ? 3 : m; }
+static int32_t eb_speed(void){ int32_t s=5+(int32_t)lv()/4; return s>7 ? 7 : s; }
 static int32_t eb_slot(int32_t lim) {
     for(int i=0;i<lim && i<MAX_EB;i++) if(eb[i].y<0) return i;
     return -1;
@@ -504,9 +538,9 @@ static void enemy_fire(uint32_t now) {
 }
 static void diver_step(uint32_t now) {
     if(!dv_on){
-        int32_t cd0 = 4000-200*(int32_t)level;
+        int32_t cd0 = 4000-200*(int32_t)lv();
         uint32_t cd = (uint32_t)(cd0<2200 ? 2200 : cd0);
-        if(level<4u || (uint32_t)(now-last_dive) < cd) return;
+        if(lv()<4u || (uint32_t)(now-last_dive) < cd) return;
         int32_t start=(int32_t)(rnd()%COLS);
         for(int n=0;n<COLS;n++){
             int32_t c=(start+n)%COLS;
@@ -530,7 +564,7 @@ static void diver_step(uint32_t now) {
         dv_x+=d;
         if(dv_x<4)dv_x=4;
         if(dv_x>W-AW-4)dv_x=W-AW-4;
-        dv_y += 4 + (level>=7u ? 1 : 0);
+        dv_y += 4 + (lv()>=7u ? 1 : 0);
     }
     shield_scrape(dv_x,dv_y,AW,AH);
     if(spr_hit(&sp_ship,ship_x,SHIP_Y,dv_x,dv_y,AW,AH)){
@@ -552,28 +586,57 @@ static void ufo_step(uint32_t now) {
     ufo_x += 3*ufo_dir;
     if(ufo_x<-UFO_W-2 || ufo_x>W+2){ ufo_on=0; ufo_next = now + 15000u + rnd()%10000u; }
 }
+/* The mothership sends a group of invaders down: n rows of seven. */
+static void spawn_group(int32_t n) {
+    static const uint8_t single[4] = {K_GRUNT,K_SNIPER,K_TANK,K_DIVER};
+    static const uint8_t two[2] = {K_SNIPER,K_GRUNT}, three[3] = {K_SNIPER,K_TANK,K_DIVER};
+    wave_total=0;
+    for(int r=0;r<ROWS;r++) for(int c=0;c<COLS;c++){
+        uint8_t k;
+        if(r>=n){ hp[r][c]=0; continue; }
+        if(n==1) k=single[ms_group%4];
+        else if(n==2) k = (r==1 && (ms_group&1)) ? K_TANK : two[r];
+        else if(n==3) k=three[r];
+        else k = r==0 ? K_SNIPER : r==1 ? (((c+ms_group)&1) ? K_TANK : K_GRUNT) : r==2 ? K_TANK : K_DIVER;
+        kind[r][c]=k; hp[r][c]=(uint8_t)(k==K_TANK ? 2 : 1); wave_total++;
+    }
+    alien_x=22; alien_y=GROUP_Y; alien_dir=1; alien_tick=0; pattern=ms_group&3;
+}
+static int ms_hit(int32_t x,int32_t y,int32_t w,int32_t h) {   /* the mask, or the saucer */
+    return overlap(ms_x+MS_W/2-MASK_W/2,MS_TOP,MASK_W,MS_H-4,x,y,w,h) ||
+           overlap(ms_x,MS_TOP+42,MS_W,24,x,y,w,h);
+}
 static void ms_step(uint32_t now) {
-    int32_t speed = ms_hp*2 < ms_max ? 3 : 2;            /* angrier past half */
-    ms_x += speed*ms_dir;
+    if(!ms_exposed && !count_formation() && !dv_on){
+        if(group_live){ group_live=0; ms_spawn_at=now+900u; }
+        else if((int32_t)(now-ms_spawn_at)>=0){
+            if(ms_group<ms_ngroups){ spawn_group(ms_sched[ms_group]); ms_group++; group_live=1; last_efire=now; }
+            else { ms_exposed=1; ms_fire=now+800u; }              /* the last group is gone: open */
+        }
+    }
+    ms_x += (ms_exposed ? 2 : 1)*ms_dir;
     if(ms_x<6){ ms_x=6; ms_dir=1; }
     if(ms_x>W-MS_W-6){ ms_x=W-MS_W-6; ms_dir=-1; }
     if(ms_flash>0) ms_flash-=FRAME_MS;
-    if((int32_t)(now-ms_fire)>=0){
-        int32_t nx=ms_x+MS_W/2-1, ny=MS_Y+MS_H, n=ms_hp*2<ms_max ? 5 : 3;
-        ms_fire = now + (ms_hp*2<ms_max ? 900u : 1300u);
+    if(ms_spark>0) ms_spark-=FRAME_MS;
+    if(ms_exposed && (int32_t)(now-ms_fire)>=0){
+        int32_t nx=ms_x+MS_W/2-1, ny=MS_TOP+MS_H-2, n=ms_hp*2<ms_max ? 5 : 3;
+        uint32_t gap = ms_hp*2<ms_max ? 900u : 1300u;
+        ms_fire = now + (loop2() ? gap*4u/5u : gap);
         for(int32_t k=0;k<n;k++){                           /* a spread from the nose */
-            int32_t s=eb_slot(MAX_EB);
-            if(s<0) break;
-            eb[s].x=nx; eb[s].y=ny; eb[s].vx=(k-n/2)*2; eb[s].vy=5; eb[s].fast=k==n/2;
+            int32_t sl=eb_slot(MAX_EB);
+            if(sl<0) break;
+            eb[sl].x=nx; eb[sl].y=ny; eb[sl].vx=(k-n/2)*2; eb[sl].vy=5; eb[sl].fast=k==n/2;
         }
     }
 }
 static void ms_damage(int32_t n) {
+    if(!ms_exposed){ ms_spark=120; return; }                   /* shielded: it glances off */
     ms_hp-=n; ms_flash=120;
     if(ms_hp<=0){
         ms_on=0; ms_hp=0;
-        add_score(1000u*(level/10u));
-        blast_on=1; blast_x=ms_x+MS_W/2; blast_y=MS_Y+MS_H/2; blast_t=0;
+        add_score(1000u*(lv()/10u)*(loop2() ? 2u : 1u));
+        blast_on=1; blast_x=ms_x+MS_W/2; blast_y=MS_TOP+MS_H/2; blast_t=0;
     }
 }
 /* The bomb bursts: two hits on everything whose centre is within BOMB_R. */
@@ -594,18 +657,14 @@ static void bomb_burst(int32_t x,int32_t y) {
         int32_t dx=ufo_x+UFO_W/2-x, dy=UFO_Y+UFO_H/2-y;
         if(dx*dx+dy*dy <= BOMB_R*BOMB_R){ ufo_on=0; add_score((uint32_t)ufo_pts); ufo_next=badge_millis()+15000u; }
     }
-    if(ms_on){
-        int32_t nx = x<ms_x ? ms_x : x>ms_x+MS_W ? ms_x+MS_W : x;
-        int32_t ny = y<MS_TOP ? MS_TOP : y>MS_Y+MS_H ? MS_Y+MS_H : y;
-        if((nx-x)*(nx-x)+(ny-y)*(ny-y) <= BOMB_R*BOMB_R) ms_damage(2);
-    }
+    if(ms_on && ms_hit(x-BOMB_R/2,y-BOMB_R/2,BOMB_R,BOMB_R)) ms_damage(2);
 }
 static int bomb_touches(int32_t x,int32_t y,int32_t w,int32_t h) {
     for(int r=0;r<ROWS;r++)for(int c=0;c<COLS;c++)
         if(hp[r][c] && spr_hit(&sp_alien[kind[r][c]][phase&1],ax(r,c),ay(r,c),x,y,w,h)) return 1;
     if(dv_on && spr_hit(&sp_alien[K_DIVER][phase&1],dv_x,dv_y,x,y,w,h)) return 1;
     if(ufo_on && spr_hit(&sp_mask,ufo_x,UFO_Y,x,y,w,h)) return 1;
-    if(ms_on && overlap(ms_x,MS_TOP,MS_W,MS_Y+MS_H-MS_TOP,x,y,w,h)) return 1;
+    if(ms_on && ms_hit(x,y,w,h)) return 1;
     return 0;
 }
 static void game_step(void) {
@@ -670,7 +729,7 @@ static void game_step(void) {
             ufo_on=0; shots[i].y=-1; add_score((uint32_t)ufo_pts); ufo_next=now+15000u+rnd()%10000u;
             continue;
         }
-        if(ms_on && overlap(ms_x+4,MS_TOP,MS_W-8,MS_Y+MS_H-MS_TOP,shots[i].x,shots[i].y,SHOT_W,SHOT_H)){
+        if(ms_on && ms_hit(shots[i].x,shots[i].y,SHOT_W,SHOT_H)){
             shots[i].y=-1; ms_damage(1);
             continue;
         }
@@ -685,13 +744,13 @@ static void game_step(void) {
     }
     if(!count_formation() && !dv_on && !ms_on && !blast_on){next_wave();return;}
 
-    alien_tick++;
-    if(!boss_wave()){
+    alien_tick += loop2() ? 11 : 10;                  /* tenths: the second loop marches 10% faster */
+    if(count_formation()){
         int32_t alive = count_formation() + (dv_on?1:0);
-        int32_t base = level>=6u ? 4 : 10-(int32_t)level;   /* the march tops out a notch slower than before */
+        int32_t base = lv()>=6u ? 4 : 10-(int32_t)lv();   /* the march tops out a notch slower than before */
         int32_t interval = wave_total ? 1 + base*alive/wave_total : 2;
         if(interval<2)interval=2;
-        if(alien_tick>=interval){
+        if(alien_tick>=interval*10){
             int32_t xmin=999, xmax=-1, low=-1;
             alien_tick=0; phase++;
             for(int r=0;r<ROWS;r++)for(int c=0;c<COLS;c++)if(hp[r][c]){
@@ -704,7 +763,7 @@ static void game_step(void) {
                 if((alien_dir>0 && xmax+STEP+SWAY>=W-4) ||
                    (alien_dir<0 && xmin-STEP-SWAY<=4)) {
                     alien_dir=-alien_dir;
-                    alien_y += 8;
+                    alien_y += boss_wave() ? 4 : 8;           /* the mothership's groups start low: half the drop */
                 } else alien_x+=alien_dir*STEP;
                 if(alien_y + low*CELL_H + AH + 3 >= SHIP_Y-3) game_over=1;
             }
@@ -712,10 +771,8 @@ static void game_step(void) {
                 if(hp[r][c]) shield_scrape(ax(r,c),ay(r,c),AW,AH);
         }
         enemy_fire(now);
-    } else {
-        if(alien_tick>=8){ alien_tick=0; phase++; }
-        if(ms_on) ms_step(now);
-    }
+    } else if(alien_tick>=80){ alien_tick=0; phase++; }
+    if(ms_on) ms_step(now);
     for(int i=0;i<MAX_EB;i++) if(eb[i].y>=0){
         eb[i].y+=eb[i].vy; eb[i].x+=eb[i].vx;
         if(eb[i].y+EB_H>=GROUND_Y || eb[i].x<0 || eb[i].x>W-EB_W) eb[i].y=-1;
@@ -751,15 +808,31 @@ static void compose(void) {
     if(ufo_on) cspr(&sp_mask,ufo_x,UFO_Y,C_CYAN,C_RED);
     if(ms_on){
         uint8_t g = ms_flash>0 ? C_WHITE : C_GREY, l = ms_flash>0 ? C_WHITE : C_LGREY;
-        int32_t bw = (W-120)*ms_hp/ms_max;
-        cfill(ms_x+8,MS_Y+16,MS_W-16,4,l);                 /* the saucer: rim, body, belly */
-        cfill(ms_x,MS_Y+20,MS_W,8,g);
-        cfill(ms_x+10,MS_Y+28,MS_W-20,4,C_DARK);
-        for(int32_t i=0;i<8;i++)                           /* running lights */
-            cfill(ms_x+4+i*10,MS_Y+22,4,4,((i+phase)&1) ? C_YELLOW : C_CYAN);
-        cspr(&sp_bigmask,ms_x+MS_W/2-18,MS_TOP,C_CYAN,C_RED);
-        cfill(60,PF_Y+2,W-120,2,C_DARK);                   /* its health */
-        cfill(60,PF_Y+2,bw,2,C_RED);
+        int32_t total = ms_ngroups ? ms_ngroups : 1, left = ms_ngroups-ms_group+(group_live ? 1 : 0);
+        int32_t bw = ms_exposed ? (W-120)*ms_hp/ms_max : (W-120)*left/total;
+        cfill(ms_x+30,MS_TOP+42,MS_W-60,6,l);              /* the saucer: rim, body, belly */
+        cfill(ms_x,MS_TOP+48,MS_W,12,g);
+        cfill(ms_x+24,MS_TOP+60,MS_W-48,6,C_DARK);
+        for(int32_t i=0;i<10;i++)                          /* running lights */
+            cfill(ms_x+6+i*22,MS_TOP+52,6,4,((i+phase)&1) ? C_YELLOW : C_CYAN);
+        cspr2(&sp_bigmask,ms_x+MS_W/2-MASK_W/2,MS_TOP,C_CYAN,C_RED);
+        if(ms_exposed && ((phase&1) || ms_flash>0))        /* open: the eyes burn */
+            for(int32_t e=0;e<2;e++) cfill(ms_x+MS_W/2-MASK_W/2+(e ? 48 : 12),MS_TOP+20,12,8,ms_flash>0 ? C_WHITE : C_ORANGE);
+        if(!ms_exposed){                                   /* shielded: a dotted bubble round it */
+            int32_t cx=cdiv(ms_x+MS_W/2), cy=cdiv(MS_TOP+MS_H/2-PF_Y), rx=MS_W/4+4, ry=MS_H/4+3;
+            uint8_t sc = ms_spark>0 ? C_WHITE : C_CYAN;
+            for(int32_t i=-rx;i<=rx;i++){
+                int32_t q=ry*ry-ry*ry*i*i/(rx*rx), y=0;
+                if((i+phase)&1) continue;
+                while((y+1)*(y+1)<=q) y++;
+                for(int32_t sgn=-1;sgn<=1;sgn+=2){
+                    int32_t yy=cy+sgn*y, xx=cx+i;
+                    if(xx>=0 && xx<CW && yy>=0 && yy<CH) cur[yy][xx]=sc;
+                }
+            }
+        }
+        cfill(60,PF_Y+2,W-120,2,C_DARK);                   /* groups left, then its health */
+        cfill(60,PF_Y+2,bw,2,ms_exposed ? C_RED : C_CYAN);
     }
     cspr(&sp_ship,ship_x,SHIP_Y,heat_col(),C_RED);
     for(int i=0;i<MAX_SHOTS;i++) if(shots[i].y>=0) cfill(shots[i].x,shots[i].y,SHOT_W,SHOT_H,C_WHITE);
@@ -839,7 +912,17 @@ static void draw_game(void) {
     compose();
     flush_cells(full);
     draw_changed_hud(full);
-    if(game_over && (full || !painted_game_over)){
+    if(game_over && won && (full || !painted_game_over)){
+        rect(20,54,280,150,BLACK);
+        badge_draw_text(62,60,"YOU DEFEATED ALL THE ALIENS!",YELLOW,0);
+        badge_draw_text(62,84,"JESUS CHRIST, WHAT A MADMAN!",WHITE,0);
+        badge_draw_text(62,100,"HE SINGLE-HANDEDLY DECIMATED",WHITE,0);
+        badge_draw_text(58,116,"ALL SIGNS OF EXTRATERRESTRIAL",WHITE,0);
+        badge_draw_text(100,132,"INTELLIGENT LIFE.",WHITE,0);
+        badge_draw_text(79,156,"YOUR SCORE",WHITE,0);
+        print_num(180,156,score,YELLOW);
+        badge_draw_text(62,180,"FIRE: PLAY AGAIN  BACK: MENU",WHITE,0);
+    } else if(game_over && (full || !painted_game_over)){
         rect(50,74,220,104,BLACK);
         badge_draw_text(128,80,"GAME OVER",RED,0);
         badge_draw_text(79,100,"YOUR SCORE",WHITE,0);
