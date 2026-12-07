@@ -317,9 +317,11 @@ static const uint16_t pal[NCOL] = {0, BLACK, WHITE, GREEN, CYAN, YELLOW, RED, MA
                                    ORANGE, GREY, LGREY, DRED};
 static uint8_t cur[CH][CW], prv[CH][CW];
 static int32_t cdiv(int32_t v){ return v>=0 ? v>>1 : -((1-v)>>1); }   /* floor(v/2) */
-/* Fill the cells covering a pixel rectangle (playfield coordinates). */
+/* Fill a pixel rectangle (playfield coordinates) as cells, snapped to the
+ * nearest cell edges: a rectangle 2 pixels wide is always one cell wide, at an
+ * odd x as well as an even one (rounding outward made odd ones twice as thick). */
 static void cfill(int32_t x,int32_t y,int32_t w,int32_t h,uint8_t c) {
-    int32_t x0=cdiv(x), y0=cdiv(y-PF_Y), x1=cdiv(x+w+1), y1=cdiv(y-PF_Y+h+1);
+    int32_t x0=cdiv(x+1), y0=cdiv(y-PF_Y+1), x1=cdiv(x+w+1), y1=cdiv(y-PF_Y+h+1);
     if(x0<0)x0=0;
     if(y0<0)y0=0;
     if(x1>CW)x1=CW;
