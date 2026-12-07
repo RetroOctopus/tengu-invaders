@@ -160,6 +160,21 @@ static uint32_t host_file[REC_WORDS]; static int host_file_ok;
 static int fw_ok(void) { return 1; }
 static void store_load(void) { if(host_file_ok) rec_unpack(host_file, REC_WORDS); }
 static void store_save(void) { rec_pack(host_file); host_file_ok=1; }
+#elif defined(WEB_BUILD)
+/* Browser build: the page keeps the save record (in its local storage). */
+extern int32_t web_load(uint32_t *rec, int32_t words);
+extern void web_save(const uint32_t *rec, int32_t words);
+static int web_typing;
+int32_t web_is_typing(void) { return web_typing; }
+static void store_load(void) {
+    uint32_t rec[REC_WORDS];
+    if(web_load(rec, REC_WORDS)) rec_unpack(rec, REC_WORDS);
+}
+static void store_save(void) {
+    uint32_t rec[REC_WORDS];
+    rec_pack(rec);
+    web_save(rec, REC_WORDS);
+}
 #elif defined(BADGE_SAVE_API)
 /* Built into the badge firmware: the firmware keeps the save record in the
  * badge's own settings storage (badge_save_read / badge_save_write). */
@@ -999,7 +1014,9 @@ static void setup_buttons_from(int32_t first) {
         text(20,82,key_names[stage],YELLOW);
         text(20,120,"ONE PRESS PER STEP",WHITE);
         text(20,138,"MENU PAUSES; IT CAN BE ESC OR ANY KEY",WHITE);
-#ifdef BADGE_SAVE_API
+#ifdef WEB_BUILD
+        text(20,200,"SAVED IN THIS BROWSER",GREEN);
+#elif defined(BADGE_SAVE_API)
         text(20,200,"SAVED ON THE BADGE",GREEN);
 #else
         text(20,200,fw_ok() ? "SAVED TO THE SD CARD" : "NOT SAVED (OTHER FIRMWARE)",GREEN);
@@ -1085,6 +1102,9 @@ static void enter_name(char *out) {
     text(41,178,"FIRE OR ENTER: SAVE",WHITE);
     text(41,196,"NO KEYBOARD? UP/DOWN/RIGHT/LEFT",DARK|0x4208);
     flush_keys();
+#ifdef WEB_BUILD
+    web_typing=1;
+#endif
     for(;;){
         int32_t k;
         rect(118,104,90,16,BLACK);
@@ -1103,6 +1123,9 @@ static void enter_name(char *out) {
             if(ch && n<NAME_LEN){ out[n++]=ch; out[n]='\0'; }
         }
     }
+#ifdef WEB_BUILD
+    web_typing=0;
+#endif
     while(n && out[n-1]==' ') out[--n]='\0';
     if(!n) for(int i=0;i<(int)sizeof fallback;i++) out[i]=fallback[i];
 }
@@ -1209,6 +1232,13 @@ int app_main(int argc,char **argv){
     if(badge_screen_width()<320 || badge_screen_height()<240)return 1;
     store_load();
     flush_keys();
+#ifdef WEB_BUILD
+    if(!keys_loaded){                           /* arrows, Z, X, Esc */
+        static const int32_t dflt[NKEYS] = {0x51,0x52,0x53,0x54,0x61,0x62,0x11};
+        for(int i=0;i<NKEYS;i++) keys[i]=dflt[i];
+        keys_loaded=1; keys_from=NKEYS;
+    }
+#endif
     if(!keys_loaded) setup_buttons_from(keys_from>0 && keys_from<NKEYS ? keys_from : 0);
     for(;;){
         int32_t choice=main_menu();

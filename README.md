@@ -7,6 +7,10 @@ Or put it on the badge's main menu: Tengu Invaders and Tengu Crawler are built
 into the Tengu Badge Games firmware, under Games:
 https://github.com/RetroOctopus/tengu-badge-games
 
+No badge? Play it in your browser: https://invaders.retrooctopus.com/
+(arrows move, Z or Space fires, X bombs, hold Up for the barrier, Esc pauses;
+buttons and scores are kept in that browser).
+
 First launch: BUTTON SETUP asks once for Up (barrier), Down, Left, Right, Fire/Select,
 Bomb (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
 card. Coming from an older version, it asks only for Bomb and Menu; your
