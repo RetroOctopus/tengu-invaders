@@ -38,8 +38,9 @@ Bonus mask: now and then a little tengu mask flies across the top. Shoot it
 for 50, 100, 150 or 300 points.
 
 Mothership: every tenth wave, a giant flying saucer with a giant tengu mask
-fills the top third of the screen. It takes 30 hits at wave 10, 45 at wave 20
-and 60 at wave 30 (45, 60 and 80 in the second loop); a bomb does 8. It sends
+fills the top third of the screen. Only the mask (and its long nose) can be
+hurt; the saucer is armour. It takes 120 hits at wave 10, 180 at wave 20 and
+240 at wave 30 (180, 240 and 320 in the second loop); a bomb on the mask does 8. It sends
 its invaders down a group at a time, the next one as soon as you clear a
 group, or every 15 seconds regardless (the thin blue bar counts down), until
 its load is spent:

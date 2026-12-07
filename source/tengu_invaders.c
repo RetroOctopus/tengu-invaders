@@ -455,8 +455,8 @@ static void reset_wave(void) {
         ms_sched = tier==1 ? sched1 : tier==2 ? sched2 : sched3;
         ms_ngroups = tier==1 ? (int32_t)sizeof sched1 : tier==2 ? (int32_t)sizeof sched2 : (int32_t)sizeof sched3;
         ms_group=0; group_live=0; ms_exposed=0;
-        {   /* hits to bring it down: 30, 45, 60, then 45, 60, 80 in the second loop */
-            static const uint8_t hits[2][3] = {{30,45,60},{45,60,80}};
+        {   /* hits to bring it down: 120, 180, 240, then 180, 240, 320 in the second loop */
+            static const uint16_t hits[2][3] = {{120,180,240},{180,240,320}};
             ms_max = hits[loop2()][tier-1];
         }
         ms_hp=ms_max;
@@ -631,6 +631,10 @@ static int spawn_group(int32_t n) {
     alien_tick=0; pattern=ms_group&3;
     return 1;
 }
+/* Only the mask can be hurt; the saucer is armour that stops shots. */
+static int ms_mask(int32_t x,int32_t y,int32_t w,int32_t h) {   /* the mask and the nose over the saucer */
+    return overlap(ms_x+MS_W/2-MASK_W/2,MS_TOP,MASK_W,MS_H,x,y,w,h);
+}
 static int ms_hit(int32_t x,int32_t y,int32_t w,int32_t h) {   /* the mask, or the saucer */
     return overlap(ms_x+MS_W/2-MASK_W/2,MS_TOP,MASK_W,MS_H-4,x,y,w,h) ||
            overlap(ms_x,MS_TOP+42,MS_W,24,x,y,w,h);
@@ -697,7 +701,8 @@ static void bomb_burst(int32_t x,int32_t y) {
         int32_t dx=ufo_x+UFO_W/2-x, dy=UFO_Y+UFO_H/2-y;
         if(dx*dx+dy*dy <= BOMB_R*BOMB_R){ ufo_on=0; add_score((uint32_t)ufo_pts); ufo_next=badge_millis()+15000u; }
     }
-    if(ms_on && ms_hit(x-BOMB_R/2,y-BOMB_R/2,BOMB_R,BOMB_R)) ms_damage(8);   /* a bomb: 8 hits' worth */
+    if(ms_on && ms_mask(x-BOMB_R/2,y-BOMB_R/2,BOMB_R,BOMB_R)) ms_damage(8);   /* a bomb on the mask: 8 hits' worth */
+    else if(ms_on && ms_hit(x-BOMB_R/2,y-BOMB_R/2,BOMB_R,BOMB_R)) ms_spark=150;
 }
 static int bomb_touches(int32_t x,int32_t y,int32_t w,int32_t h) {
     for(int r=0;r<MAXR;r++)for(int c=0;c<COLS;c++)
@@ -770,7 +775,9 @@ static void game_step(void) {
             continue;
         }
         if(ms_on && ms_hit(shots[i].x,shots[i].y,SHOT_W,SHOT_H)){
-            shots[i].y=-1; ms_damage(1);
+            if(ms_mask(shots[i].x,shots[i].y,SHOT_W,SHOT_H)) ms_damage(1);
+            else ms_spark=90;                              /* off the armour */
+            shots[i].y=-1;
             continue;
         }
         for(int r=0;r<MAXR && shots[i].y>=0;r++)for(int c=0;c<COLS;c++){
@@ -851,6 +858,7 @@ static void compose(void) {
     if(ms_on){
         uint8_t g = ms_flash>0 ? C_WHITE : C_GREY, l = ms_flash>0 ? C_WHITE : C_LGREY;
         int32_t bw = (W-120)*ms_hp/ms_max;
+        if(ms_spark>0) l=C_WHITE;                          /* a shot off the armour */
         cfill(ms_x+30,MS_TOP+42,MS_W-60,6,l);              /* the saucer: rim, body, belly */
         cfill(ms_x,MS_TOP+48,MS_W,12,g);
         cfill(ms_x+24,MS_TOP+60,MS_W-48,6,C_DARK);
