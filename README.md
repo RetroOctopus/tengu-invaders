@@ -3,8 +3,10 @@ TenguCon 3.0: TENGU INVADERS
 Ready to run: copy tengu_invaders.elf to the SD card root, then
 Files -> tengu_invaders.elf -> A. No firmware flashing.
 
-First launch: BUTTON SETUP asks once for Up, Down, Left, Right, Fire/Select
-and Back (Back can be ESC or any key). The choice is saved to the SD card.
+First launch: BUTTON SETUP asks once for Up, Down, Left, Right, Fire/Select,
+Bomb (B) and Back (Back can be ESC or any key). The choice is saved to the SD
+card. Coming from an older version, it asks only for Bomb and Back; your
+scores and other buttons are kept.
 
 Main menu (Up/Down to move, Fire to choose)
   PLAY         the game; Back returns to the menu
@@ -24,7 +26,22 @@ then red). About 6 seconds of holding overheats the ship: for 10 seconds
 it fires one shot per press with only one shot on screen. Releasing FIRE
 cools the ship twice as fast as it heats.
 
-Saving: buttons and scores live in INVADER.SAV on the SD card (88 bytes).
+Bomb (B): you start with one and get another at the start of every second
+wave (three at most; the orange icons at the bottom left). It flies up and
+bursts on the first thing it touches, or at the top: two hits on everything
+within its blast, about five invaders.
+
+Shields: four bunkers above your ship. Shots from both sides chip them, and
+invaders crush what they touch. They are rebuilt every wave.
+
+Bonus mask: now and then a little tengu mask flies across the top. Shoot it
+for 50, 100, 150 or 300 points.
+
+Mothership: every tenth wave is a giant flying saucer with a giant tengu mask.
+It sweeps back and forth firing spreads, faster and wider past half health.
+Worth 1000 points per ten waves.
+
+Saving: buttons and scores live in INVADER.SAV on the SD card (92 bytes).
 The firmware exports no file functions to apps, so the game calls the
 firmware's own open/read/write at their addresses in firmware build 69d9791.
 It first compares the firmware code at those addresses with that build; on
@@ -39,8 +56,13 @@ Enemies
 
 Difficulty: each wave changes formation (block, pillars, chevron, diamond)
 and movement (classic, shear, snake, bob). Enemies speed up as a wave thins
-out, fire more shots at once, and drop faster from wave 5. Bonus life every
-3 waves (max 5).
+out and fire faster and more shots at once as the waves go, levelling off
+from wave 9. Bonus life every 3 waves (max 5). Hits are exact: a shot has to
+touch the drawn shape of the ship or invader, not its bounding box.
+
+Drawing: like Tengu Crawler, each frame is composed off-screen in 2x2-pixel
+cells and only the cells that changed are sent to the screen, so nothing
+flickers.
 
 Badge facts recovered from the firmware dump
   - Key codes are (row << 4) | column, rows and columns counted from 1.
@@ -54,4 +76,6 @@ esp-15.2.0_20251204. Keep source/text_pad.S last on the command line: ELF
 loader 1.3.3 can crash with LoadStoreError if .text is not a multiple of
 4 bytes, and the scripts refuse to output such a file.
 
-Status: confirmed on badge hardware by the owner, including saving across restarts.
+Status: the first version was confirmed on badge hardware by the owner, including
+saving across restarts. This version (bomb, shields, mothership) is tested on
+the host only so far.
