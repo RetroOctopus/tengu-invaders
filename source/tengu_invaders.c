@@ -159,6 +159,21 @@ static uint32_t host_file[REC_WORDS]; static int host_file_ok;
 static int fw_ok(void) { return 1; }
 static void store_load(void) { if(host_file_ok) rec_unpack(host_file, REC_WORDS); }
 static void store_save(void) { rec_pack(host_file); host_file_ok=1; }
+#elif defined(BADGE_SAVE_API)
+/* Built into the badge firmware: the firmware keeps the save record in the
+ * badge's own settings storage (badge_save_read / badge_save_write). */
+extern int32_t badge_save_read(void *buf, int32_t len);
+extern int32_t badge_save_write(const void *buf, int32_t len);
+static void store_load(void) {
+    uint32_t rec[REC_WORDS];
+    int32_t n = badge_save_read(rec, (int32_t)sizeof rec);
+    if(n>0 && n%4==0) rec_unpack(rec, n/4);
+}
+static void store_save(void) {
+    uint32_t rec[REC_WORDS];
+    rec_pack(rec);
+    badge_save_write(rec, (int32_t)sizeof rec);
+}
 #else
 #define FW_BASE  0x420770a0u   /* open  */
 #define FW_CLOSE 0x420770d0u
@@ -1011,7 +1026,11 @@ static void setup_buttons_from(int32_t first) {
         text(20,82,key_names[stage],YELLOW);
         text(20,120,"ONE PRESS PER STEP",WHITE);
         text(20,138,"MENU PAUSES; IT CAN BE ESC OR ANY KEY",WHITE);
+#ifdef BADGE_SAVE_API
+        text(20,200,"SAVED ON THE BADGE",GREEN);
+#else
         text(20,200,fw_ok() ? "SAVED TO THE SD CARD" : "NOT SAVED (OTHER FIRMWARE)",GREEN);
+#endif
         while(key<0){
             int valid=1;
             key=wait_key();
