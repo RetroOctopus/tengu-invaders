@@ -17,7 +17,7 @@
 enum { W=320, H=240, ROWS=4, MAXR=8, COLS=7, FRAME_MS=35 };   /* a wave has 4 rows; the mothership can stack up to 8 */
 enum { BLACK=0x0000, WHITE=0xffff, GREEN=0x07e0, CYAN=0x07ff,
        YELLOW=0xffe0, RED=0xf800, MAGENTA=0xf81f, DARK=0x2104,
-       ORANGE=0xfd20, GREY=0x8410, LGREY=0xC618, DRED=0xB000, SHIELDC=0x2E8B };
+       ORANGE=0xfd20, GREY=0x8410, LGREY=0xC618, DRED=0xB000 };
 enum { K_GRUNT=1, K_TANK=2, K_SNIPER=3, K_DIVER=4 };
 enum { AW=12, AH=10, CELL_W=26, CELL_H=20, STEP=6, SWAY=10 };
 enum { SHIP_Y=198, SHIP_W=18, SHIP_H=14, SHIP_SPEED=9, GROUND_Y=214 };
@@ -28,8 +28,9 @@ enum { MAX_SHOTS=3, SHOT_W=2, SHOT_H=8, FIRE_GAP_MS=100, FIRE_REPEAT_MS=170, MAX
 enum { HEAT_MAX=6000, COOLDOWN_MS=10000 };
 enum { BAR_X=180, BAR_Y=225, BAR_W=120, BAR_H=8 };
 enum { P_CLASSIC=0, P_SHEAR=1, P_SNAKE=2, P_BOB=3 };
-/* Four shields of 12x8 cells above the ship; shots from both sides chip them. */
-enum { NSH=4, SH_W=12, SH_H=8, SH_Y=170 };
+/* UP raises an energy barrier over the ship: it stops enemy shots, and every
+ * shot it stops adds a third of the heat bar. Full heat drops it (overheat). */
+enum { BAR_STOP_HEAT=2000 };
 /* The bomb (B): one more every second wave, three at most. It bursts on the
  * first thing it touches, or at the top: two hits on everything whose centre
  * is within BOMB_R, about five invaders. */
@@ -37,8 +38,8 @@ enum { BOMB_R=30, BOMB_MAX=3, BOMB_SPEED=7, BLAST_MS=320 };
 /* The little tengu mask that flies across the top for bonus points, and the
  * mothership: a saucer with a giant tengu mask filling the top third of the
  * screen every tenth wave. It sends its invaders down a group at a time
- * (single, double, triple rows, a full block), shielded until the last group
- * falls; then the mask is open to your shots. Waves 31-60 replay 1-30 with
+ * (single, double, triple rows, a full block), the next on a clear or every
+ * 15 s; only its mask can be hurt. Waves 31-60 replay 1-30 with
  * shots 25% faster and the march 10% faster; clearing wave 60 wins. */
 enum { UFO_W=16, UFO_H=10, UFO_Y=38, MS_W=220, MS_TOP=38, MS_H=66, MASK_W=72, GROUP_Y=110,
        LOOP=30, LAST_WAVE=60 };
@@ -49,7 +50,7 @@ enum { K_UP=0, K_DOWN, K_LEFT, K_RIGHT, K_FIRE, K_BOMB, K_MENU, NKEYS };
 enum { NSCORES=5, NAME_LEN=8 };
 static int32_t keys[NKEYS] = {-1,-1,-1,-1,-1,-1,-1};
 static const char * const key_names[NKEYS] = {
-    "UP", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "BOMB (B)", "MENU (ESC OR ANY KEY)"
+    "UP (BARRIER)", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "BOMB (B)", "MENU (ESC OR ANY KEY)"
 };
 static char hs_name[NSCORES][NAME_LEN+1];
 static uint32_t hs_score[NSCORES];
@@ -83,7 +84,7 @@ static Shot shots[MAX_SHOTS];
 static EShot eb[MAX_EB];
 static uint8_t hp[MAXR][COLS], kind[MAXR][COLS];
 static int32_t rowy[MAXR];                 /* each row's height: the mothership's groups pile up */
-static uint8_t shield[NSH][SH_H][SH_W];
+static int32_t barrier_on, barrier_flash;
 static int32_t ship_x;
 static int32_t alien_x, alien_y, alien_dir, alien_tick, phase, pattern;
 static int32_t wave_total;
@@ -308,15 +309,12 @@ static const Spr sp_alien[5][2] = {
     {{6,5,GRUNT_A},{6,5,GRUNT_B}}, {{6,5,TANK_A},{6,5,TANK_B}},
     {{6,5,SNIPER_A},{6,5,SNIPER_B}}, {{6,5,DIVER_A},{6,5,DIVER_B}}};
 static const Spr sp_ship={9,7,SHIP_R}, sp_mask={8,5,MASK_R}, sp_bigmask={18,16,BIGMASK_R};
-static const char SHIELD_SHAPE[SH_H][SH_W+1] = {
-    "..########..", ".##########.", "############", "############",
-    "############", "############", "####....####", "###......###"};
 
 /* ---- The cell screen ----------------------------------------------------- */
 enum { C_BLACK=1, C_WHITE, C_GREEN, C_CYAN, C_YELLOW, C_RED, C_MAGENTA, C_DARK, C_ORANGE,
-       C_GREY, C_LGREY, C_DRED, C_SHIELD, NCOL };
+       C_GREY, C_LGREY, C_DRED, NCOL };
 static const uint16_t pal[NCOL] = {0, BLACK, WHITE, GREEN, CYAN, YELLOW, RED, MAGENTA, DARK,
-                                   ORANGE, GREY, LGREY, DRED, SHIELDC};
+                                   ORANGE, GREY, LGREY, DRED};
 static uint8_t cur[CH][CW], prv[CH][CW];
 static int32_t cdiv(int32_t v){ return v>=0 ? v>>1 : -((1-v)>>1); }   /* floor(v/2) */
 /* Fill the cells covering a pixel rectangle (playfield coordinates). */
@@ -403,41 +401,6 @@ static int32_t count_formation(void) {
 static int boss_wave(void){ return level%10u==0u; }
 static uint32_t lv(void){ return (level-1u)%LOOP + 1u; }       /* waves 31-60 replay 1-30 */
 static int loop2(void){ return level>LOOP; }
-static int32_t shield_x(int32_t i){ return 28 + i*80; }
-static void reset_shields(void) {
-    for(int s=0;s<NSH;s++) for(int r=0;r<SH_H;r++) for(int c=0;c<SH_W;c++)
-        shield[s][r][c] = SHIELD_SHAPE[r][c]=='#';
-}
-/* A shot that reaches a shield chips a few cells out of it. dir: +1 the shot
- * is falling (chips from the top), -1 rising (from the bottom). */
-static int shield_hit(int32_t bx,int32_t by,int32_t bw,int32_t bh,int32_t dir) {
-    if(!overlap(bx,by,bw,bh,shield_x(0),SH_Y,NSH*80,SH_H*2)) return 0;
-    for(int s=0;s<NSH;s++){
-        int32_t sx=shield_x(s);
-        if(!overlap(bx,by,bw,bh,sx,SH_Y,SH_W*2,SH_H*2)) continue;
-        for(int n=0;n<SH_H;n++){
-            int32_t r = dir>0 ? n : SH_H-1-n;
-            for(int c=0;c<SH_W;c++){
-                if(!shield[s][r][c] || !overlap(bx,by,bw,bh,sx+c*2,SH_Y+r*2,2,2)) continue;
-                shield[s][r][c]=0;
-                for(int k=0;k<4;k++){                     /* the splash */
-                    int32_t rr=r+(int32_t)(rnd()%3)-1+dir, cc=c+(int32_t)(rnd()%3)-1;
-                    if(rr>=0 && rr<SH_H && cc>=0 && cc<SH_W) shield[s][rr][cc]=0;
-                }
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-static void shield_scrape(int32_t bx,int32_t by,int32_t bw,int32_t bh) {   /* invaders crush what they touch */
-    for(int s=0;s<NSH;s++){
-        int32_t sx=shield_x(s);
-        if(!overlap(bx,by,bw,bh,sx,SH_Y,SH_W*2,SH_H*2)) continue;
-        for(int r=0;r<SH_H;r++) for(int c=0;c<SH_W;c++)
-            if(overlap(bx,by,bw,bh,sx+c*2,SH_Y+r*2,2,2)) shield[s][r][c]=0;
-    }
-}
 static void reset_wave(void) {
     uint32_t L=lv(), lay = ((L-1u) + (L-1u)/4u) & 3u;
     pattern = (int32_t)((L-1u) & 3u);
@@ -477,7 +440,6 @@ static void reset_wave(void) {
         ms_hp=ms_max;
         ms_spawn_at = badge_millis() + 1800u;
     }
-    reset_shields();
     last_efire = last_dive = badge_millis();
     ufo_next = badge_millis() + 12000u + rnd()%8000u;
 }
@@ -587,7 +549,6 @@ static void diver_step(uint32_t now) {
         if(dv_x>W-AW-4)dv_x=W-AW-4;
         dv_y += 4 + (lv()>=7u ? 1 : 0);
     }
-    shield_scrape(dv_x,dv_y,AW,AH);
     if(spr_hit(&sp_ship,ship_x,SHIP_Y,dv_x,dv_y,AW,AH)){
         dv_on=0; last_dive=now; ship_hit();
     } else if(dv_y+AH >= GROUND_Y-1){
@@ -730,6 +691,8 @@ static int bomb_touches(int32_t x,int32_t y,int32_t w,int32_t h) {
 static void game_step(void) {
     int left=badge_key_held(keys[K_LEFT])!=0;
     int right=badge_key_held(keys[K_RIGHT])!=0;
+    barrier_on = badge_key_held(keys[K_UP])!=0 && overheat_left==0;   /* UP: the barrier */
+    if(barrier_flash>0) barrier_flash-=FRAME_MS;
     int fire_held=badge_key_held(keys[K_FIRE])!=0;
     int press=fire_event || (fire_held && !fire_was_held);
     int fire=0;
@@ -780,7 +743,6 @@ static void game_step(void) {
     for(int i=0;i<MAX_SHOTS;i++) if(shots[i].y>=0){
         shots[i].y-=10;
         if(shots[i].y<PF_Y+2){shots[i].y=-1;continue;}
-        if(shield_hit(shots[i].x,shots[i].y,SHOT_W,SHOT_H,-1)){ shots[i].y=-1; continue; }
         if(dv_on && spr_hit(&sp_alien[K_DIVER][phase&1],dv_x,dv_y,shots[i].x,shots[i].y,SHOT_W,SHOT_H)){
             dv_on=0; last_dive=now; shots[i].y=-1; kill_score(K_DIVER,1);
             continue;
@@ -829,10 +791,7 @@ static void game_step(void) {
                     alien_y += d;
                     for(int r=0;r<MAXR;r++) rowy[r]+=d;
                 } else alien_x+=alien_dir*STEP;
-                if(low + AH + 3 >= SHIP_Y-3) game_over=1;
             }
-            for(int r=0;r<MAXR;r++)for(int c=0;c<COLS;c++)
-                if(hp[r][c]) shield_scrape(ax(r,c),ay(r,c),AW,AH);
         }
         enemy_fire(now);
     } else if(alien_tick>=80){ alien_tick=0; phase++; }
@@ -840,11 +799,22 @@ static void game_step(void) {
     for(int i=0;i<MAX_EB;i++) if(eb[i].y>=0){
         eb[i].y+=eb[i].vy; eb[i].x+=eb[i].vx;
         if(eb[i].y+EB_H>=GROUND_Y || eb[i].x<0 || eb[i].x>W-EB_W) eb[i].y=-1;
-        else if(shield_hit(eb[i].x,eb[i].y,EB_W,EB_H,1)) eb[i].y=-1;
+        else if(barrier_on && overlap(ship_x-4,SHIP_Y-10,SHIP_W+8,4,eb[i].x,eb[i].y,EB_W,EB_H)){
+            eb[i].y=-1; barrier_flash=90;                  /* stopped: and the ship heats up */
+            heat+=BAR_STOP_HEAT;
+            if(heat>=HEAT_MAX){ heat=HEAT_MAX; overheat_left=COOLDOWN_MS; barrier_on=0; }
+        }
         else if(spr_hit(&sp_ship,ship_x,SHIP_Y,eb[i].x,eb[i].y,EB_W,EB_H)) ship_hit();
     }
     diver_step(now);
     ufo_step(now);
+    /* You lose when an invader touches the ship, or when the invaders get down
+     * to the line through the middle of the ship (or your lives run out). */
+    for(int r=0;r<MAXR && !game_over;r++) for(int c=0;c<COLS;c++){
+        if(!hp[r][c]) continue;
+        if(ay(r,c)+AH >= SHIP_Y+SHIP_H/2 ||
+           spr_hit(&sp_ship,ship_x,SHIP_Y,ax(r,c),ay(r,c),AW,AH)){ game_over=1; break; }
+    }
 }
 
 /* ---- Rendering ----------------------------------------------------------- */
@@ -860,10 +830,6 @@ static uint8_t heat_col(void) {
 }
 static void compose(void) {
     for(int32_t j=0;j<CH;j++) for(int32_t i=0;i<CW;i++) cur[j][i]=C_BLACK;
-    for(int s=0;s<NSH;s++){
-        int32_t cx=shield_x(s)/2, cy=(SH_Y-PF_Y)/2;
-        for(int r=0;r<SH_H;r++) for(int c=0;c<SH_W;c++) if(shield[s][r][c]) cur[cy+r][cx+c]=C_SHIELD;
-    }
     for(int r=0;r<MAXR;r++)for(int c=0;c<COLS;c++) if(hp[r][c]){
         int32_t k=kind[r][c];
         cspr(&sp_alien[k][phase&1],ax(r,c),ay(r,c),C_CYAN,hp[r][c]>=2 ? C_MAGENTA : C_RED);
@@ -892,6 +858,11 @@ static void compose(void) {
         }
     }
     cspr(&sp_ship,ship_x,SHIP_Y,heat_col(),C_RED);
+    if(barrier_on){                                        /* the energy barrier, heat-coloured */
+        uint8_t bc = barrier_flash>0 ? C_WHITE : heat_col();
+        cfill(ship_x-2,SHIP_Y-10,SHIP_W+4,2,bc);
+        cfill(ship_x-4,SHIP_Y-8,2,2,bc); cfill(ship_x+SHIP_W+2,SHIP_Y-8,2,2,bc);
+    }
     for(int i=0;i<MAX_SHOTS;i++) if(shots[i].y>=0) cfill(shots[i].x,shots[i].y,SHOT_W,SHOT_H,C_WHITE);
     for(int i=0;i<MAX_EB;i++) if(eb[i].y>=0) cfill(eb[i].x,eb[i].y,EB_W,EB_H,eb[i].fast ? C_YELLOW : C_RED);
     if(bm_on){ cfill(bm_x,bm_y,4,6,C_ORANGE); cfill(bm_x+2,bm_y+6,2,2,(phase&1) ? C_YELLOW : C_RED); }

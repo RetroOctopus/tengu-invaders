@@ -3,7 +3,7 @@ TenguCon 3.0: TENGU INVADERS
 Ready to run: copy tengu_invaders.elf to the SD card root, then
 Files -> tengu_invaders.elf -> A. No firmware flashing.
 
-First launch: BUTTON SETUP asks once for Up, Down, Left, Right, Fire/Select,
+First launch: BUTTON SETUP asks once for Up (barrier), Down, Left, Right, Fire/Select,
 Bomb (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
 card. Coming from an older version, it asks only for Bomb and Menu; your
 scores and other buttons are kept.
@@ -34,8 +34,13 @@ wave (three at most; the orange icons at the bottom left). It flies up and
 bursts on the first thing it touches, or at the top: two hits on everything
 within its blast, about five invaders.
 
-Shields: four bunkers above your ship. Shots from both sides chip them, and
-invaders crush what they touch. They are rebuilt every wave.
+Barrier (Up): hold Up to raise an energy barrier over your ship. It stops
+enemy shots (yours go through), but every shot it stops adds a third of the
+heat bar: three with no cooling in between and you overheat, the barrier
+drops, and you're on single shots until the ship cools.
+
+You lose when an invader touches your ship, when the invaders get down to the
+line through the middle of your ship, or when your lives run out.
 
 Bonus mask: now and then a little tengu mask flies across the top. Shoot it
 for 50, 100, 150 or 300 points.
@@ -94,5 +99,5 @@ loader 1.3.3 can crash with LoadStoreError if .text is not a multiple of
 4 bytes, and the scripts refuse to output such a file.
 
 Status: the first version was confirmed on badge hardware by the owner, including
-saving across restarts. This version (bomb, shields, mothership, 60 waves) is
+saving across restarts. This version (bomb, barrier, mothership, 60 waves) is
 tested on the host only so far.
