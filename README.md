@@ -3,6 +3,10 @@ TenguCon 3.0: TENGU INVADERS
 Ready to run: copy tengu_invaders.elf to the SD card root, then
 Files -> tengu_invaders.elf -> A. No firmware flashing.
 
+Or put it on the badge's main menu: Tengu Invaders and Tengu Crawler are built
+into the Tengu Badge Games firmware, under Games:
+https://github.com/RetroOctopus/tengu-badge-games
+
 First launch: BUTTON SETUP asks once for Up (barrier), Down, Left, Right, Fire/Select,
 Bomb (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
 card. Coming from an older version, it asks only for Bomb and Menu; your
