@@ -38,16 +38,18 @@ Bonus mask: now and then a little tengu mask flies across the top. Shoot it
 for 50, 100, 150 or 300 points.
 
 Mothership: every tenth wave, a giant flying saucer with a giant tengu mask
-fills the top third of the screen and sends its invaders down a group at a
-time, the next as soon as you clear one:
+fills the top third of the screen. It takes 30 hits at wave 10, 45 at wave 20
+and 60 at wave 30 (45, 60 and 80 in the second loop); a bomb does 8. It sends
+its invaders down a group at a time, the next one as soon as you clear a
+group, or every 15 seconds regardless (the thin blue bar counts down), until
+its load is spent:
   wave 10  5 single rows, then 5 double rows
   wave 20  4 singles, 5 doubles, 3 triples
   wave 30  5 doubles, 5 triples, then a full block
-Its invaders drop half as far per turn as a normal wave's. While it still has
-groups to send, a shield (the dotted ring) turns your shots aside; once the
-last group falls, the mask is open: shoot it down while it fires spreads from
-its nose, faster and wider past half health. The bar at the top shows the
-groups left, then its health.
+Groups you leave alive get shoved down by the next one, so you can shoot the
+saucer for free damage, but not for long. Its invaders drop half as far per
+turn as a normal wave's. Once its load is spent it fires spreads from its
+nose. When it goes down, its invaders go with it.
 
 Sixty waves: waves 31-60 replay 1-30 with enemy fire 25% faster and the march
 10% faster. Clear wave 60 and you've beaten the game.
