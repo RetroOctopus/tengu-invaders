@@ -4,17 +4,20 @@ Ready to run: copy tengu_invaders.elf to the SD card root, then
 Files -> tengu_invaders.elf -> A. No firmware flashing.
 
 First launch: BUTTON SETUP asks once for Up, Down, Left, Right, Fire/Select,
-Bomb (B) and Back (Back can be ESC or any key). The choice is saved to the SD
-card. Coming from an older version, it asks only for Bomb and Back; your
+Bomb (B) and Menu (Menu can be ESC or any key). The choice is saved to the SD
+card. Coming from an older version, it asks only for Bomb and Menu; your
 scores and other buttons are kept.
 
 Main menu (Up/Down to move, Fire to choose)
-  PLAY         the game; Back returns to the menu
+  PLAY         the game; Menu pauses it
   HIGH SCORES  top 5 with names
   BUTTONS      redo the button setup
   EXIT GAME    back to the badge's Files menu
 Stuck with wrong buttons? Tap any unassigned key 3 times on the menu to
 reach BUTTONS.
+
+Pause: press Menu during a game. RESUME carries on (Menu again does too);
+END GAME stops there, and a top-5 score still goes on the board.
 
 Name entry: after a top-5 score, type a name (up to 8 characters) on the
 QWERTY keyboard. DEL erases, Fire or Enter saves. Without the keyboard,

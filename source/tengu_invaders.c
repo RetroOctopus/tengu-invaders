@@ -45,11 +45,11 @@ enum { UFO_W=16, UFO_H=10, UFO_Y=38, MS_W=220, MS_TOP=38, MS_H=66, MASK_W=72, GR
 /* The playfield in cells: y 36 to 213. */
 enum { PF_Y=36, CW=160, CH=89 };
 
-enum { K_UP=0, K_DOWN, K_LEFT, K_RIGHT, K_FIRE, K_BOMB, K_BACK, NKEYS };
+enum { K_UP=0, K_DOWN, K_LEFT, K_RIGHT, K_FIRE, K_BOMB, K_MENU, NKEYS };
 enum { NSCORES=5, NAME_LEN=8 };
 static int32_t keys[NKEYS] = {-1,-1,-1,-1,-1,-1,-1};
 static const char * const key_names[NKEYS] = {
-    "UP", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "BOMB (B)", "BACK (ESC OR ANY KEY)"
+    "UP", "DOWN", "LEFT", "RIGHT", "FIRE / SELECT (A)", "BOMB (B)", "MENU (ESC OR ANY KEY)"
 };
 static char hs_name[NSCORES][NAME_LEN+1];
 static uint32_t hs_score[NSCORES];
@@ -108,7 +108,7 @@ static int32_t heat, overheat_left;
  * with that build. On any other firmware the check fails and nothing is
  * saved. Nothing here writes to flash.
  * A save from before the bomb has six buttons; its scores and first five
- * buttons are kept, and the game asks once for BOMB and BACK. */
+ * buttons are kept, and the game asks once for BOMB and MENU. */
 enum { OLD_KEYS=6, REC_OLD = 1 + OLD_KEYS + NSCORES*3, REC_WORDS = 1 + NKEYS + NSCORES*3 };
 #define SAVE_MAGIC_OLD 0x31535049u         /* "IPS1": six buttons */
 #define SAVE_MAGIC     0x32535049u         /* "IPS2": seven buttons */
@@ -963,7 +963,7 @@ static void draw_game(void) {
         badge_draw_text(100,132,"INTELLIGENT LIFE.",WHITE,0);
         badge_draw_text(79,156,"YOUR SCORE",WHITE,0);
         print_num(180,156,score,YELLOW);
-        badge_draw_text(62,180,"FIRE: PLAY AGAIN  BACK: MENU",WHITE,0);
+        badge_draw_text(62,180,"FIRE: PLAY AGAIN  MENU: QUIT",WHITE,0);
     } else if(game_over && (full || !painted_game_over)){
         rect(50,74,220,104,BLACK);
         badge_draw_text(128,80,"GAME OVER",RED,0);
@@ -973,7 +973,7 @@ static void draw_game(void) {
         print_num(180,117,high_score,YELLOW);
         if(score>start_high && score>0u)
             badge_draw_text(107,137,"NEW HIGH SCORE!",GREEN,0);
-        badge_draw_text(58,157,"FIRE: PLAY AGAIN  BACK: MENU",WHITE,0);
+        badge_draw_text(58,157,"FIRE: PLAY AGAIN  MENU: QUIT",WHITE,0);
     }
     painted_score=score; painted_lives=lives; painted_level=level;
     painted_high=high_score; painted_bombs=bombs;
@@ -1010,7 +1010,7 @@ static void setup_buttons_from(int32_t first) {
         text(20,60,"PRESS THE BUTTON FOR:",WHITE);
         text(20,82,key_names[stage],YELLOW);
         text(20,120,"ONE PRESS PER STEP",WHITE);
-        text(20,138,"BACK CAN BE ESC OR ANY KEY",WHITE);
+        text(20,138,"MENU PAUSES; IT CAN BE ESC OR ANY KEY",WHITE);
         text(20,200,fw_ok() ? "SAVED TO THE SD CARD" : "NOT SAVED (OTHER FIRMWARE)",GREEN);
         while(key<0){
             int valid=1;
@@ -1050,7 +1050,7 @@ static int32_t main_menu(void) {
         if(k==keys[K_UP] || k==keys[K_LEFT]){ sel=(sel+3)%4; stray=0; }
         else if(k==keys[K_DOWN] || k==keys[K_RIGHT]){ sel=(sel+1)%4; stray=0; }
         else if(k==keys[K_FIRE]){ wait_release(k); return sel; }
-        else if(k==keys[K_BACK] || k==keys[K_BOMB]) stray=0;
+        else if(k==keys[K_MENU] || k==keys[K_BOMB]) stray=0;
         else if(++stray>=3) return 2;   /* way out if the saved buttons are wrong */
         draw_menu_cursor(sel);
     }
@@ -1100,7 +1100,7 @@ static void enter_name(char *out) {
         if(n<NAME_LEN) rect(132+7*n,117,6,2,WHITE);
         k=wait_key();
         if(k==keys[K_FIRE] || k==KEY_ENTER) { wait_release(k); break; }
-        else if(k==keys[K_LEFT] || k==keys[K_BACK] || k==KEY_DEL){ if(n) out[--n]='\0'; }
+        else if(k==keys[K_LEFT] || k==keys[K_MENU] || k==KEY_DEL){ if(n) out[--n]='\0'; }
         else if(k==keys[K_UP] || k==keys[K_DOWN]){
             if(!n){ out[0]='A'; out[1]='\0'; n=1; }
             else out[n-1]=cycle_char(out[n-1], k==keys[K_UP] ? 1 : -1);
@@ -1132,6 +1132,31 @@ static int32_t record_score(void) {
     store_save();
     return at;
 }
+/* MENU pauses: resume, or end the game here (a top-5 score is still kept). */
+static void draw_pause(int32_t sel) {
+    static const char * const opts[2] = {"RESUME","END GAME"};
+    rect(48,70,224,100,BLACK);
+    rect(48,70,224,2,GREY); rect(48,168,224,2,GREY); rect(48,70,2,100,GREY); rect(270,70,2,100,GREY);
+    text(139,78,"PAUSED",YELLOW);
+    for(int32_t i=0;i<2;i++){
+        text(118,104+i*18,sel==i ? ">" : " ",YELLOW);
+        text(132,104+i*18,opts[i],sel==i ? WHITE : GREY);
+    }
+    text(55,146,score && score>hs_score[NSCORES-1] ? "ENDING KEEPS YOUR TOP-5 SCORE" : "MENU AGAIN: RESUME",DARK|0x4208);
+}
+static int32_t run_pause(void) {                  /* 0 resume, 1 end the game */
+    int32_t sel=0;
+    wait_release(keys[K_MENU]);
+    flush_keys();
+    for(;;){
+        int32_t k;
+        draw_pause(sel);
+        k=wait_key();
+        if(k==keys[K_UP] || k==keys[K_DOWN] || k==keys[K_LEFT] || k==keys[K_RIGHT]) sel=!sel;
+        else if(k==keys[K_FIRE]){ wait_release(k); flush_keys(); return sel; }
+        else if(k==keys[K_MENU] || k==keys[K_BOMB]){ wait_release(k); flush_keys(); return 0; }
+    }
+}
 /* One sitting of the game. Returns when the player goes back to the menu. */
 static void play(void) {
     int32_t back_polls=0, restart_event=0;
@@ -1145,13 +1170,23 @@ static void play(void) {
         for(int n=0;n<8;n++){
             int32_t k=badge_key_pressed();
             if(k<0)break;
-            if(k==keys[K_BACK])quit=1;
+            if(k==keys[K_MENU])quit=1;
             if(k==keys[K_FIRE]){fire_event=1;restart_event=1;}
             if(k==keys[K_BOMB]) bomb_event=1;
         }
-        if(badge_key_held(keys[K_BACK])){ if(++back_polls>=3)quit=1; }
+        if(badge_key_held(keys[K_MENU])){ if(++back_polls>=3)quit=1; }
         else back_polls=0;
-        if(quit){ wait_release(keys[K_BACK]); return; }
+        if(quit && game_over){ wait_release(keys[K_MENU]); return; }   /* the game-over panel's MENU: quit */
+        if(quit){
+            if(run_pause()){                          /* END GAME: keep a top-5 score */
+                if(score && score>hs_score[NSCORES-1]) show_scores(record_score());
+                return;
+            }
+            scene_ready=0;                            /* resume: repaint everything */
+            fire_event=0; bomb_event=0; fire_was_held=1; back_polls=0;
+            last_frame=badge_millis();
+            continue;
+        }
         if((uint32_t)(now-last_frame) >= FRAME_MS){
             last_frame=now;
             if(game_over){
